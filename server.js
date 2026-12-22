@@ -13,7 +13,7 @@ const MB = 1024 * 1024;
 const CLIP_MAX = 8 * MB; // one sound file
 const GAME_AUDIO_MAX = 60 * MB; // all sounds in one game
 const ALL_AUDIO_MAX = 200 * MB; // all games together, to stay inside a small server's memory
-const AUDIO_TYPES = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/mp4': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/aac': 'audio/aac', 'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/ogg': 'audio/ogg', 'audio/webm': 'audio/webm' };
+const AUDIO_TYPES = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/mp4': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/aac': 'audio/aac', 'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/ogg': 'audio/ogg', 'audio/webm': 'audio/webm', 'audio/flac': 'audio/flac' };
 const IDLE_MS = 3 * 60 * 60 * 1000;
 
 const games = new Map();
@@ -188,7 +188,7 @@ async function uploadAudio(req, url) {
   const q = Number(url.searchParams.get('q'));
   if (g.phase !== 'lobby' || !Number.isInteger(q) || !g.quiz.questions[q]) throw new Fail(400, 'That sound does not match a question.');
   const type = AUDIO_TYPES[String(req.headers['content-type']).split(';')[0].trim().toLowerCase()];
-  if (!type) throw new Fail(415, 'Use an MP3, M4A, WAV, AAC, OGG or WebM sound file.');
+  if (!type) throw new Fail(415, 'That sound file type is not supported.');
   const data = await readRaw(req, CLIP_MAX, 'Each sound file can be up to 8 MB.');
   if (!data.length) throw new Fail(400, 'That sound file is empty.');
   if (audioSize(g) + data.length > GAME_AUDIO_MAX) throw new Fail(413, 'All the sounds in a quiz can add up to 60 MB.');
