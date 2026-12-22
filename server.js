@@ -42,7 +42,7 @@ function cleanQuiz(raw) {
 }
 
 // ---------- what each screen is allowed to see ----------
-const ranked = g => [...g.players.values()].sort((a, b) => b.score - a.score || a.joined - b.joined);
+const ranked = g => [...g.players.values()].sort((a, b) => b.score - a.score || a.time - b.time || a.joined - b.joined);
 
 function view(g, player) {
   const q = g.quiz.questions[g.qi];
@@ -99,6 +99,7 @@ function reveal(g) {
   g.players.forEach(p => {
     p.gained = p.choice === q.correct ? Math.round(1000 - 500 * Math.min(1, p.took / (q.seconds * 1000))) : 0;
     p.score += p.gained;
+    if (p.gained) p.time += p.took; // breaks ties on points
   });
   const best = [...g.players.values()].filter(p => p.choice === q.correct).sort((a, b) => a.took - b.took)[0];
   g.winner = best ? { name: best.name, gained: best.gained, seconds: Math.max(0.1, Math.round(best.took / 100) / 10) } : null; // fastest correct answer
@@ -148,7 +149,7 @@ const api = {
     if (g.phase === 'final') throw new Fail(409, 'That game has finished.');
     if (g.players.size >= MAX_PLAYERS) throw new Fail(409, 'That game is full.');
     if ([...g.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Fail(409, 'That nickname is taken. Try another.');
-    const p = { id: crypto.randomUUID(), key: crypto.randomUUID(), name, score: 0, gained: 0, choice: null, took: 0, joined: g.joins++, streams: new Set() };
+    const p = { id: crypto.randomUUID(), key: crypto.randomUUID(), name, score: 0, time: 0, gained: 0, choice: null, took: 0, joined: g.joins++, streams: new Set() };
     g.players.set(p.id, p);
     tellHost(g);
     return { pin: g.pin, key: p.key };
