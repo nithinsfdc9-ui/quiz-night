@@ -33,7 +33,6 @@ header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowra
 .lead li{display:flex;gap:12px;background:#fff;color:#10201f;border-radius:10px;padding:10px 14px}
 .lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
 .lead li:first-child{background:#ffd23f}
-.sound{background:#fff}
 .err{background:#fff;color:#a3180b;border-radius:10px;padding:10px}
 .err:empty{display:none}
 body.good{background:#1c7c3a}body.bad{background:#8e2430}
@@ -42,7 +41,6 @@ body.good{background:#1c7c3a}body.bad{background:#8e2430}
 <body>
 <header id="bar" hidden><span id="who"></span><span id="pts"></span></header>
 <main id="app"></main>
-<audio id="snd" preload="auto"></audio>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -50,7 +48,7 @@ const store = {
   get() { try { return JSON.parse(localStorage.getItem('quiz-player')); } catch { return null; } },
   set(v) { try { v ? localStorage.setItem('quiz-player', JSON.stringify(v)) : localStorage.removeItem('quiz-player'); } catch {} },
 };
-let me = null, es = null, shown = '', endsAt = 0, state = null, sound = '';
+let me = null, es = null, shown = '', endsAt = 0, state = null;
 
 async function post(name, body) {
   let r;
@@ -107,21 +105,19 @@ function render(s) {
   const key = [s.phase, s.qi, s.choice].join();
   if (key === shown) return;
   shown = key;
-  const src = s.audio && ['ready', 'question'].includes(s.phase) ? `/api/audio?pin=${encodeURIComponent(me.pin)}&key=${encodeURIComponent(me.key)}&q=${s.qi}` : '';
-  if (src !== sound) { sound = src; $('snd').pause(); if (src) { $('snd').src = src; $('snd').load(); } else $('snd').removeAttribute('src'); }
   document.body.className = s.phase === 'reveal' ? (s.gained ? 'good' : 'bad') : '';
   const head = `<p>Question ${s.qi + 1} of ${s.total}</p><p class="q">${esc(s.text)}</p>`;
   const options = attrs => `<div class="opts">${(s.options || []).map((o, i) =>
     `<button class="opt c${i} ${attrs(i)}" data-i="${i}" ${s.phase === 'question' && s.choice === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`;
-  const play = s.audio ? `<button class="sound" id="play">${$('snd').paused ? 'Play sound' : 'Stop sound'}</button>` : '';
   const lead = () => `<ol class="lead">${s.top.slice(0, 5).map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
   const winner = () => `<p class="win">${!s.winner ? 'Nobody got this one' : s.winner.name === s.name ? 'You won this round!' : `Round winner: ${esc(s.winner.name)} (${s.winner.seconds} s)`}</p>`;
   const html = {
     lobby: () => `<h1>You're in, ${esc(s.name)}</h1><p>Waiting for the host to start.</p>`,
+    listen: () => `<p>Question ${s.qi + 1} of ${s.total}</p><h1>Listen!</h1><p>The host is playing a sound. The question comes next.</p>`,
     ready: () => `${head}<p class="big" id="t"></p><p>Get ready</p>`,
     question: () => s.choice === null
-      ? `${head}<p class="big" id="t"></p>${play}${options(() => '')}<p class="err" id="err" role="alert"></p>`
-      : `${head}${play}${options(i => i === s.choice ? 'pick' : 'dim')}<p>Answer locked in. Waiting for the others.</p>`,
+      ? `${head}<p class="big" id="t"></p>${options(() => '')}<p class="err" id="err" role="alert"></p>`
+      : `${head}${options(i => i === s.choice ? 'pick' : 'dim')}<p>Answer locked in. Waiting for the others.</p>`,
     reveal: () => `<h1>${s.gained ? 'Correct!' : s.choice === null ? 'No answer' : 'Not this time'}</h1>
       <p>${s.gained ? `+${s.gained} points` : `The answer was ${esc(s.options[s.correct])}`}</p>${winner()}
       ${options(i => i === s.correct ? 'pick' : 'dim')}<p>You're #${s.rank} of ${s.count}</p>`,
@@ -133,19 +129,7 @@ function render(s) {
   if ($('again')) $('again').onclick = () => { es?.close(); store.set(null); showJoin(); };
 }
 
-const label = text => { if ($('play')) $('play').textContent = text; };
-$('snd').onplay = () => label('Stop sound');
-$('snd').onpause = $('snd').onended = () => label('Play sound');
-$('snd').onerror = () => { if (sound) label('Sound did not load. Tap to retry'); };
 $('app').addEventListener('click', async e => {
-  if (e.target.id === 'play') {
-    const a = $('snd');
-    if (!a.paused) { a.pause(); return; }
-    if (a.error) a.load();
-    a.currentTime = 0;
-    a.play().catch(() => label('Sound did not load. Tap to retry'));
-    return;
-  }
   const b = e.target.closest('.opt');
   if (!b || b.disabled || state?.phase !== 'question') return;
   const all = [...document.querySelectorAll('.opt')];

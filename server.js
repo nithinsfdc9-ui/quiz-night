@@ -50,7 +50,6 @@ function view(g, player) {
   if (['ready', 'question', 'reveal'].includes(g.phase)) {
     s.text = q.text;
     s.seconds = q.seconds;
-    s.audio = g.audio.has(g.qi);
     s.left = Math.max(0, g.deadline - Date.now());
   }
   if (['question', 'reveal'].includes(g.phase)) s.options = q.options;
@@ -64,6 +63,7 @@ function view(g, player) {
     Object.assign(s, { name: player.name, score: player.score, rank: list.indexOf(player) + 1, choice: player.choice });
     if (g.phase === 'reveal') s.gained = player.gained;
   } else {
+    s.audio = ['listen', 'ready', 'question', 'reveal'].includes(g.phase) && g.audio.has(g.qi); // sounds are for the host only
     s.answered = list.filter(p => p.choice !== null).length;
     if (g.phase === 'lobby') s.players = list.map(p => ({ id: p.id, name: p.name }));
     if (g.phase === 'reveal') s.counts = q.options.map((_, i) => list.filter(p => p.choice === i).length);
@@ -91,6 +91,11 @@ function setPhase(g, phase, ms, then) {
 function startQuestion(g) {
   g.qi++;
   g.players.forEach(p => { p.choice = null; p.gained = 0; });
+  if (g.audio.has(g.qi)) setPhase(g, 'listen'); // the host screen moves on when the sound ends
+  else showQuestion(g);
+}
+
+function showQuestion(g) {
   setPhase(g, 'ready', READY_MS, () => setPhase(g, 'question', g.quiz.questions[g.qi].seconds * 1000, () => reveal(g)));
 }
 
@@ -111,7 +116,8 @@ function next(g) {
   if (g.phase === 'lobby') {
     if (!g.players.size) throw new Fail(400, 'Wait for at least one player to join.');
     startQuestion(g);
-  } else if (g.phase === 'question') reveal(g);
+  } else if (g.phase === 'listen') showQuestion(g);
+  else if (g.phase === 'question') reveal(g);
   else if (g.phase === 'reveal') setPhase(g, last ? 'final' : 'board');
   else if (g.phase === 'board') startQuestion(g);
 }
@@ -199,13 +205,12 @@ async function uploadAudio(req, url) {
 
 function sendAudio(req, res, url) {
   const g = findGame(url.searchParams.get('pin'));
-  const key = url.searchParams.get('key');
-  if (key !== g.hostKey && !findPlayer(g, key)) throw new Fail(404, 'You are no longer in this game.');
-  const clip = Number(url.searchParams.get('q')) === g.qi && g.audio.get(g.qi); // only the current question, so nobody can listen ahead
+  if (url.searchParams.get('key') !== g.hostKey) throw new Fail(403, 'Only the host can play sounds.');
+  const clip = Number(url.searchParams.get('q')) === g.qi && g.audio.get(g.qi);
   if (!clip) throw new Fail(404, 'No sound for this question.');
   const size = clip.data.length;
   const head = { 'Content-Type': clip.type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' };
-  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // iPhones require range support
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // Safari requires range support
   if (m && (m[1] || m[2])) {
     const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
     const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
