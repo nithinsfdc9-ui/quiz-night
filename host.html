@@ -44,6 +44,7 @@ pre{margin:0;background:#e3eeed;padding:12px;border-radius:10px;overflow:auto;fo
 .a b{flex:none;width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center}
 .a span{flex:1;min-width:0;overflow-wrap:anywhere}
 .dim{opacity:.6}.right{outline:6px solid #fff}
+#stage .play{font-size:32px;min-height:84px;padding:14px 48px;border-radius:20px}
 .smsg{background:#d8f0df;color:#0d4a22;border-radius:10px;padding:10px 14px;font-weight:650;overflow-wrap:anywhere}
 .smsg.bad{background:#ffe0da;color:#7a1508}
 .win{align-self:center;max-width:100%;background:#ffd23f;color:#10201f;border-radius:16px;padding:14px 28px;overflow-wrap:anywhere}
@@ -302,6 +303,7 @@ function playSound() {
   $('snd').currentTime = 0;
   $('snd').play().catch(e => { if (e.name !== 'AbortError' && $('replay')) $('replay').textContent = 'Play sound'; });
 }
+$('snd').onplaying = () => { if (state?.phase === 'listen') { $('replay').textContent = 'Start again'; $('sndmsg').textContent = 'Playing. Players see the question and options when it ends.'; } };
 $('snd').onended = () => { if (state?.phase === 'listen') control({ action: 'next', phase: 'listen', qi: state.qi }); };
 $('snd').onerror = () => { if (sound && $('sndmsg')) $('sndmsg').textContent = 'The sound did not load. Select "Show question now" to carry on.'; };
 function render(s) {
@@ -321,14 +323,14 @@ function render(s) {
     shown = key;
     const src = s.audio ? `/api/audio?pin=${me.pin}&key=${me.key}&q=${s.qi}` : '';
     if (src !== sound) { sound = src; $('snd').pause(); if (src) { $('snd').src = src; $('snd').load(); } else $('snd').removeAttribute('src'); }
-    if (src && s.phase === 'listen') playSound(); else $('snd').pause();
+    $('snd').pause(); // sounds only start when the host presses Play
     const replay = s.audio ? '<div><button id="replay">Play sound again</button></div>' : '';
     const answers = () => `<div class="answers">${s.options.map((o, i) => `<div class="a c${i} ${s.phase === 'reveal' ? (i === s.correct ? 'right' : 'dim') : ''}"><b>${'ABCD'[i]}</b><span>${esc(o)}</span>${s.phase === 'reveal' ? `<strong>${s.counts[i]}</strong>` : ''}</div>`).join('')}</div>`;
     const lead = () => `<ol class="lead">${s.top.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
     $('stage').innerHTML = {
       lobby: () => `<p>Go to <strong>${esc(location.host)}</strong> and enter this PIN</p><p class="pin">${esc(s.pin)}</p>
         <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
-      listen: () => `<h1>Listen!</h1><p id="sndmsg">The question appears when the sound ends.</p>${replay}`,
+      listen: () => `<h1>Sound question</h1><div><button id="replay" class="play">Play sound</button></div><p id="sndmsg">Players see the question and options when the sound ends.</p>`,
       ready: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p>`,
       question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
       reveal: () => `<p class="q">${esc(s.text)}</p>${s.winner ? `<div class="win">Round winner<strong>${esc(s.winner.name)}</strong>+${s.winner.gained} points, answered in ${s.winner.seconds} s</div>` : '<div class="win"><strong>Nobody got this one</strong></div>'}${replay}${answers()}`,

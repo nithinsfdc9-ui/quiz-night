@@ -113,7 +113,7 @@ function render(s) {
   const winner = () => `<p class="win">${!s.winner ? 'Nobody got this one' : s.winner.name === s.name ? 'You won this round!' : `Round winner: ${esc(s.winner.name)} (${s.winner.seconds} s)`}</p>`;
   const html = {
     lobby: () => `<h1>You're in, ${esc(s.name)}</h1><p>Waiting for the host to start.</p>`,
-    listen: () => `<p>Question ${s.qi + 1} of ${s.total}</p><h1>Listen!</h1><p>The host is playing a sound. The question comes next.</p>`,
+    listen: () => `<p>Question ${s.qi + 1} of ${s.total}</p><h1>Listen!</h1><p>The host is about to play a sound. The question comes right after it.</p>`,
     ready: () => `${head}<p class="big" id="t"></p><p>Get ready</p>`,
     question: () => s.choice === null
       ? `${head}<p class="big" id="t"></p>${options(() => '')}<p class="err" id="err" role="alert"></p>`

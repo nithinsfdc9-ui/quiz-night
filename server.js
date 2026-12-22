@@ -91,12 +91,12 @@ function setPhase(g, phase, ms, then) {
 function startQuestion(g) {
   g.qi++;
   g.players.forEach(p => { p.choice = null; p.gained = 0; });
-  if (g.audio.has(g.qi)) setPhase(g, 'listen'); // the host screen moves on when the sound ends
-  else showQuestion(g);
+  if (g.audio.has(g.qi)) setPhase(g, 'listen'); // waits for the host to play the sound
+  else setPhase(g, 'ready', READY_MS, () => openAnswers(g));
 }
 
-function showQuestion(g) {
-  setPhase(g, 'ready', READY_MS, () => setPhase(g, 'question', g.quiz.questions[g.qi].seconds * 1000, () => reveal(g)));
+function openAnswers(g) {
+  setPhase(g, 'question', g.quiz.questions[g.qi].seconds * 1000, () => reveal(g));
 }
 
 function reveal(g) {
@@ -116,7 +116,7 @@ function next(g) {
   if (g.phase === 'lobby') {
     if (!g.players.size) throw new Fail(400, 'Wait for at least one player to join.');
     startQuestion(g);
-  } else if (g.phase === 'listen') showQuestion(g);
+  } else if (g.phase === 'listen') openAnswers(g);
   else if (g.phase === 'question') reveal(g);
   else if (g.phase === 'reveal') setPhase(g, last ? 'final' : 'board');
   else if (g.phase === 'board') startQuestion(g);

@@ -30,7 +30,7 @@ The answer appears with the round winner (the fastest correct answer), then the 
 - On a question, choose "Add sound" and pick a sound file. MP3 works everywhere.
   M4A, WAV, AAC, OGG, OPUS, FLAC, WebM, and MP4 or WhatsApp audio also work in most browsers.
 - Limits: 8 MB for each file and 60 MB for the whole quiz. Short MP3 clips load fastest.
-- Only the host screen plays sounds. The question appears when the sound ends, then answers open.
+- Only the host can play sounds. Press "Play sound" when ready. When it ends, players see the question and options.
 - For remote players, share your screen with computer sound turned on.
 - "Download backup" includes the sounds.
 
