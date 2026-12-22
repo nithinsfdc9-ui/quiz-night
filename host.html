@@ -44,6 +44,8 @@ pre{margin:0;background:#e3eeed;padding:12px;border-radius:10px;overflow:auto;fo
 .a b{flex:none;width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center}
 .a span{flex:1;min-width:0;overflow-wrap:anywhere}
 .dim{opacity:.6}.right{outline:6px solid #fff}
+.win{align-self:center;max-width:100%;background:#ffd23f;color:#10201f;border-radius:16px;padding:14px 28px;overflow-wrap:anywhere}
+.win strong{display:block;font-size:clamp(28px,4vw,48px);line-height:1.15}
 .lead{list-style:none;margin:0 auto;padding:0;width:100%;max-width:760px;display:grid;gap:10px}
 .lead li{display:flex;gap:16px;background:#fff;color:#10201f;border-radius:12px;padding:12px 18px;font-size:22px;font-weight:700;text-align:left}
 .lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -314,8 +316,8 @@ function render(s) {
         <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
       ready: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p>`,
       question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
-      reveal: () => `<p class="q">${esc(s.text)}</p>${replay}${answers()}`,
-      board: () => `<h1>Leaderboard</h1>${lead()}`,
+      reveal: () => `<p class="q">${esc(s.text)}</p>${s.winner ? `<div class="win">Round winner<strong>${esc(s.winner.name)}</strong>+${s.winner.gained} points, answered in ${s.winner.seconds} s</div>` : '<div class="win"><strong>Nobody got this one</strong></div>'}${replay}${answers()}`,
+      board: () => `<h1>Leaderboard after round ${s.qi + 1}</h1>${lead()}`,
       final: () => `<h1>${s.top[0] ? esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
     }[s.phase]();
     if ($('replay')) $('replay').onclick = playSound;

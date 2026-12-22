@@ -54,7 +54,10 @@ function view(g, player) {
     s.left = Math.max(0, g.deadline - Date.now());
   }
   if (['question', 'reveal'].includes(g.phase)) s.options = q.options;
-  if (g.phase === 'reveal') s.correct = q.correct; // never sent while answers are open
+  if (g.phase === 'reveal') {
+    s.correct = q.correct; // never sent while answers are open
+    s.winner = g.winner;
+  }
   const list = ranked(g);
   s.count = list.length;
   if (player) {
@@ -97,6 +100,8 @@ function reveal(g) {
     p.gained = p.choice === q.correct ? Math.round(1000 - 500 * Math.min(1, p.took / (q.seconds * 1000))) : 0;
     p.score += p.gained;
   });
+  const best = [...g.players.values()].filter(p => p.choice === q.correct).sort((a, b) => a.took - b.took)[0];
+  g.winner = best ? { name: best.name, gained: best.gained, seconds: Math.max(0.1, Math.round(best.took / 100) / 10) } : null; // fastest correct answer
   setPhase(g, 'reveal');
 }
 
@@ -132,7 +137,7 @@ const api = {
     if (games.size >= MAX_GAMES) throw new Fail(503, 'Too many games are running. Try again later.');
     let pin;
     do pin = String(crypto.randomInt(100000, 1000000)); while (games.has(pin));
-    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0, audio: new Map() };
+    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0, winner: null, audio: new Map() };
     games.set(pin, g);
     return { pin, key: g.hostKey };
   },

@@ -21,6 +21,10 @@ A live quiz: you host on one screen, players join on their phones with a PIN.
 2. Share the join link, or have players open `your-address` and enter the PIN.
 3. If players are remote, share your screen on a call. Questions also show on their phones.
 
+## After each question
+
+The answer appears with the round winner (the fastest correct answer), then the leaderboard.
+
 ## Sounds
 
 - On a question, choose "Add sound" and pick an MP3, M4A, WAV, AAC, OGG or WebM file.

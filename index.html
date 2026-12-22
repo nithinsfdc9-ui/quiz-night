@@ -28,6 +28,11 @@ header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowra
 .c0{background:#ff8a70}.c1{background:#8fd3ff}.c2{background:#ffd23f}.c3{background:#d9b8ff}
 .dim{opacity:.6}.pick{outline:5px solid #fff}
 .big{font-size:64px;font-weight:800;text-align:center;line-height:1}
+.win{background:#ffd23f;color:#10201f;border-radius:12px;padding:10px 14px}
+.lead{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.lead li{display:flex;gap:12px;background:#fff;color:#10201f;border-radius:10px;padding:10px 14px}
+.lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.lead li:first-child{background:#ffd23f}
 .sound{background:#fff}
 .err{background:#fff;color:#a3180b;border-radius:10px;padding:10px}
 .err:empty{display:none}
@@ -109,6 +114,8 @@ function render(s) {
   const options = attrs => `<div class="opts">${(s.options || []).map((o, i) =>
     `<button class="opt c${i} ${attrs(i)}" data-i="${i}" ${s.phase === 'question' && s.choice === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`;
   const play = s.audio ? `<button class="sound" id="play">${$('snd').paused ? 'Play sound' : 'Stop sound'}</button>` : '';
+  const lead = () => `<ol class="lead">${s.top.slice(0, 5).map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
+  const winner = () => `<p class="win">${!s.winner ? 'Nobody got this one' : s.winner.name === s.name ? 'You won this round!' : `Round winner: ${esc(s.winner.name)} (${s.winner.seconds} s)`}</p>`;
   const html = {
     lobby: () => `<h1>You're in, ${esc(s.name)}</h1><p>Waiting for the host to start.</p>`,
     ready: () => `${head}<p class="big" id="t"></p><p>Get ready</p>`,
@@ -116,10 +123,10 @@ function render(s) {
       ? `${head}<p class="big" id="t"></p>${play}${options(() => '')}<p class="err" id="err" role="alert"></p>`
       : `${head}${play}${options(i => i === s.choice ? 'pick' : 'dim')}<p>Answer locked in. Waiting for the others.</p>`,
     reveal: () => `<h1>${s.gained ? 'Correct!' : s.choice === null ? 'No answer' : 'Not this time'}</h1>
-      <p>${s.gained ? `+${s.gained} points` : `The answer was ${esc(s.options[s.correct])}`}</p>
+      <p>${s.gained ? `+${s.gained} points` : `The answer was ${esc(s.options[s.correct])}`}</p>${winner()}
       ${options(i => i === s.correct ? 'pick' : 'dim')}<p>You're #${s.rank} of ${s.count}</p>`,
-    board: () => `<p>You're in place</p><p class="big">#${s.rank}</p><p>of ${s.count}. Next question coming up.</p>`,
-    final: () => `<h1>${s.rank === 1 ? 'You won!' : 'Final result'}</h1><p class="big">#${s.rank}</p><p>of ${s.count}, with ${s.score.toLocaleString()} points</p><button id="again">Join another game</button>`,
+    board: () => `<h1>Leaderboard</h1>${lead()}<p>You're #${s.rank} of ${s.count}. Next question coming up.</p>`,
+    final: () => `<h1>${s.rank === 1 ? 'You won!' : 'Final result'}</h1><p class="big">#${s.rank}</p><p>of ${s.count}, with ${s.score.toLocaleString()} points</p>${lead()}<button id="again">Join another game</button>`,
   }[s.phase];
   $('app').innerHTML = html();
   tick();
