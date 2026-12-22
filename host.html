@@ -75,6 +75,7 @@ Montreal</pre>
   <div class="foot"><span id="sum"></span><button id="start">Open the lobby</button><p class="err" id="err" role="alert"></p></div>
 </div>
 
+<audio id="snd" preload="auto"></audio>
 <div id="game" hidden>
   <header><strong id="gt"></strong><span id="info"></span><button id="next"></button><button class="quiet" id="end">End game</button></header>
   <div id="stage"></div>
@@ -92,8 +93,42 @@ function normal(raw) {
   if (!raw || !Array.isArray(raw.questions)) return null;
   return { title: String(raw.title || ''), questions: raw.questions.map(q => ({
     text: String(q?.text || ''), options: [0, 1, 2, 3].map(i => String(q?.options?.[i] ?? '')),
-    correct: [0, 1, 2, 3].includes(q?.correct) ? q.correct : 0, seconds: Number(q?.seconds) || 20 })) };
+    correct: [0, 1, 2, 3].includes(q?.correct) ? q.correct : 0, seconds: Number(q?.seconds) || 20,
+    audio: q?.audio?.id ? { id: String(q.audio.id), name: String(q.audio.name || 'Sound') } : null })) };
 }
+// Sound files are too big for localStorage, so they live in IndexedDB, with a copy in memory.
+const clips = new Map();
+const store = new Promise((ok, no) => {
+  const r = indexedDB.open('quiz-sounds', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('clips');
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+}).catch(() => null);
+const ask = async (mode, run) => {
+  const db = await store;
+  if (!db) return undefined;
+  return new Promise((ok, no) => { const r = run(db.transaction('clips', mode).objectStore('clips')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+};
+async function putClip(blob) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  clips.set(id, blob);
+  try { if (!await store) throw 0; await ask('readwrite', s => s.put(blob, id)); }
+  catch { $('err').textContent = 'This browser cannot save sounds, so keep this page open until you play.'; }
+  return id;
+}
+async function getClip(id) {
+  if (!clips.has(id)) { const b = await ask('readonly', s => s.get(id)).catch(() => null); if (b) clips.set(id, b); }
+  return clips.get(id) || null;
+}
+const TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm' };
+async function attach(q, file) {
+  const type = TYPES[file.name.split('.').pop().toLowerCase()];
+  if (!type) { $('err').textContent = 'Use an MP3, M4A, WAV, AAC, OGG or WebM sound file.'; return; }
+  if (file.size > 8 * 1024 * 1024) { $('err').textContent = 'Each sound file can be up to 8 MB. Trim it or save it as an MP3.'; return; }
+  $('err').textContent = '';
+  q.audio = { id: await putClip(new Blob([file], { type })), name: file.name };
+  drawEditor();
+}
+
 let quiz = normal(load(localStorage, 'quiz-draft')) || { title: '', questions: [blank()] };
 
 function changed() {
@@ -101,29 +136,43 @@ function changed() {
   const n = quiz.questions.length;
   $('sum').textContent = `${n} question${n === 1 ? '' : 's'}`;
 }
+const urls = [];
 function drawEditor() {
   $('title').value = quiz.title;
+  urls.splice(0).forEach(u => URL.revokeObjectURL(u));
   $('cards').innerHTML = quiz.questions.map((q, i) => `<section class="card" data-q="${i}">
     <div class="top"><strong>Question ${i + 1}</strong><div class="row">
       <label class="row">Time <select data-f="seconds" style="width:auto">${[...new Set([10, 20, 30, 45, 60, 90, q.seconds])].sort((a, b) => a - b).map(s => `<option value="${s}" ${s === q.seconds ? 'selected' : ''}>${s} s</option>`).join('')}</select></label>
       <button class="quiet" data-do="up" ${i ? '' : 'disabled'}>Move up</button><button class="quiet" data-do="del">Delete</button></div></div>
     <textarea data-f="text" rows="2" maxlength="300" aria-label="Question ${i + 1} text" placeholder="Type the question">${esc(q.text)}</textarea>
     <div class="grid">${q.options.map((o, k) => `<div class="o c${k}"><input type="radio" name="r${i}" data-f="correct" value="${k}" ${k === q.correct ? 'checked' : ''} aria-label="Option ${'ABCD'[k]} is correct"><input type="text" data-f="opt" data-k="${k}" maxlength="120" value="${esc(o)}" aria-label="Option ${'ABCD'[k]}" placeholder="Option ${'ABCD'[k]}${k > 1 ? ' (optional)' : ''}"></div>`).join('')}</div>
-    <small>Select the circle beside the correct option.</small></section>`).join('');
+    <small>Select the circle beside the correct option.</small>
+    <div class="row">${q.audio ? `<span style="overflow-wrap:anywhere">Sound: ${esc(q.audio.name)}</span><audio controls data-clip="${esc(q.audio.id)}" style="height:44px;max-width:100%"></audio><button class="quiet" data-do="mute">Remove sound</button>` : `<button class="quiet" data-do="sound">Add sound</button><small>MP3, M4A or WAV, up to 8 MB</small>`}<input type="file" data-f="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm" hidden></div></section>`).join('');
+  document.querySelectorAll('[data-clip]').forEach(async a => {
+    const blob = await getClip(a.dataset.clip);
+    if (!a.isConnected) return;
+    if (blob) { a.src = URL.createObjectURL(blob); urls.push(a.src); } else a.replaceWith('(file missing, add it again)');
+  });
   changed();
 }
 $('title').oninput = e => { quiz.title = e.target.value; changed(); };
 $('cards').addEventListener('input', e => {
+  if (e.target.dataset.f === 'file') return;
   const f = e.target.dataset.f, q = quiz.questions[e.target.closest('[data-q]').dataset.q];
   if (f === 'text') q.text = e.target.value;
   if (f === 'opt') q.options[e.target.dataset.k] = e.target.value;
   if (f === 'correct' || f === 'seconds') q[f] = Number(e.target.value);
   changed();
 });
+$('cards').addEventListener('change', e => {
+  if (e.target.dataset.f === 'file' && e.target.files[0]) attach(quiz.questions[e.target.closest('[data-q]').dataset.q], e.target.files[0]);
+});
 $('cards').addEventListener('click', e => {
   const act = e.target.dataset.do;
   if (!act) return;
   const i = Number(e.target.closest('[data-q]').dataset.q), qs = quiz.questions;
+  if (act === 'sound') return e.target.closest('[data-q]').querySelector('[data-f=file]').click();
+  if (act === 'mute') qs[i].audio = null;
   if (act === 'del') qs.splice(i, 1);
   if (act === 'up') [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]];
   drawEditor();
@@ -141,29 +190,45 @@ $('bulkAdd').onclick = () => {
     if (rest.length < 2 || rest.length > 4 || correct < 0) return bad.push(block.trim());
     good.push({ ...blank(), text, correct, options: [0, 1, 2, 3].map(i => (rest[i] || '').replace(/^\*\s*/, '')) });
   });
-  quiz.questions = quiz.questions.filter(q => q.text.trim() || q.options.some(o => o.trim())).concat(good);
+  quiz.questions = quiz.questions.filter(q => q.audio || q.text.trim() || q.options.some(o => o.trim())).concat(good);
   if (!quiz.questions.length) quiz.questions.push(blank());
   $('bulk').value = bad.join('\n\n');
   $('bulkMsg').textContent = `Added ${good.length}.` + (bad.length ? ` ${bad.length} left in the box: each needs 2 to 4 options and one marked with *.` : '');
   drawEditor();
 };
-$('saveBtn').onclick = () => {
+const asDataUrl = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+const fromDataUrl = u => {
+  const m = /^data:(audio\/[\w.+-]+);base64,(.*)$/.exec(u);
+  return m && new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
+};
+$('saveBtn').onclick = async () => {
+  const copy = { title: quiz.title, questions: await Promise.all(quiz.questions.map(async q => {
+    const blob = q.audio && await getClip(q.audio.id);
+    return { ...q, audio: null, ...(blob ? { sound: { name: q.audio.name, data: await asDataUrl(blob) } } : {}) };
+  })) };
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(quiz, null, 2)], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json' }));
   a.download = 'quiz-backup.json'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $('openBtn').onclick = () => $('file').click();
 $('file').onchange = async e => {
   let next = null;
-  try { next = normal(JSON.parse(await e.target.files[0].text())); } catch {}
+  try {
+    const raw = JSON.parse(await e.target.files[0].text());
+    next = normal(raw);
+    for (const [i, q] of next.questions.entries()) {
+      const s = raw.questions[i]?.sound, blob = s && fromDataUrl(String(s.data));
+      q.audio = blob ? { id: await putClip(blob), name: String(s.name || 'Sound') } : null;
+    }
+  } catch { next = null; }
   e.target.value = '';
   $('err').textContent = next ? '' : 'That file is not a quiz backup.';
   if (next) { quiz = next; drawEditor(); }
 };
 
 // ---------- running a game ----------
-let me = load(sessionStorage, 'quiz-host'), es = null, state = null, shown = '', endsAt = 0;
+let me = load(sessionStorage, 'quiz-host'), es = null, state = null, shown = '', endsAt = 0, sound = '';
 
 async function post(name, body) {
   let r;
@@ -175,11 +240,32 @@ async function post(name, body) {
 }
 $('start').onclick = async () => {
   $('err').textContent = ''; $('start').disabled = true;
-  try { me = await post('create', { quiz }); save(sessionStorage, 'quiz-host', me); connect(); }
-  catch (e) { $('err').textContent = e.message; }
+  document.querySelectorAll('#cards audio').forEach(a => a.pause());
+  let made = null;
+  try {
+    const sounds = [];
+    for (const [i, q] of quiz.questions.entries()) if (q.audio) {
+      const blob = await getClip(q.audio.id);
+      if (!blob) throw new Error(`The sound for question ${i + 1} is missing. Add it again or remove it.`);
+      sounds.push([i, blob]);
+    }
+    made = await post('create', { quiz });
+    for (const [n, [i, blob]] of sounds.entries()) {
+      $('err').textContent = `Uploading sound ${n + 1} of ${sounds.length}`;
+      const r = await fetch(`/api/audio?pin=${made.pin}&key=${made.key}&q=${i}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob })
+        .catch(() => { throw new Error(`The sound for question ${i + 1} did not upload. Try again.`); });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The sound for question ${i + 1} did not upload.`);
+    }
+    $('err').textContent = '';
+    me = made; save(sessionStorage, 'quiz-host', me); connect();
+  } catch (e) {
+    $('err').textContent = e.message;
+    if (made) post('control', { ...made, action: 'end' }).catch(() => {});
+  }
   $('start').disabled = false;
 };
 function leave(message = '') {
+  $('snd').pause(); $('snd').removeAttribute('src'); sound = '';
   es?.close(); me = state = null; shown = ''; save(sessionStorage, 'quiz-host', null);
   $('game').hidden = true; $('edit').hidden = false; $('err').textContent = message;
 }
@@ -198,6 +284,10 @@ function connect() {
   };
 }
 
+function playSound() {
+  $('snd').currentTime = 0;
+  $('snd').play().catch(e => { if (e.name !== 'AbortError' && $('replay')) $('replay').textContent = 'Play sound'; });
+}
 function render(s) {
   state = s;
   endsAt = performance.now() + (s.left || 0);
@@ -213,17 +303,22 @@ function render(s) {
   const key = s.phase + s.qi;
   if (key !== shown) { // only live parts change within a phase, so clicks are never lost
     shown = key;
+    const src = s.audio ? `/api/audio?pin=${me.pin}&key=${me.key}&q=${s.qi}` : '';
+    if (src !== sound) { sound = src; $('snd').pause(); if (src) { $('snd').src = src; $('snd').load(); } else $('snd').removeAttribute('src'); }
+    if (src && s.phase === 'question') playSound(); else $('snd').pause();
+    const replay = s.audio ? '<div><button id="replay">Play sound again</button></div>' : '';
     const answers = () => `<div class="answers">${s.options.map((o, i) => `<div class="a c${i} ${s.phase === 'reveal' ? (i === s.correct ? 'right' : 'dim') : ''}"><b>${'ABCD'[i]}</b><span>${esc(o)}</span>${s.phase === 'reveal' ? `<strong>${s.counts[i]}</strong>` : ''}</div>`).join('')}</div>`;
     const lead = () => `<ol class="lead">${s.top.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
     $('stage').innerHTML = {
       lobby: () => `<p>Go to <strong>${esc(location.host)}</strong> and enter this PIN</p><p class="pin">${esc(s.pin)}</p>
         <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
       ready: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p>`,
-      question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${answers()}`,
-      reveal: () => `<p class="q">${esc(s.text)}</p>${answers()}`,
+      question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
+      reveal: () => `<p class="q">${esc(s.text)}</p>${replay}${answers()}`,
       board: () => `<h1>Leaderboard</h1>${lead()}`,
       final: () => `<h1>${s.top[0] ? esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
     }[s.phase]();
+    if ($('replay')) $('replay').onclick = playSound;
     if ($('copy')) $('copy').onclick = async () => {
       const link = `${location.origin}/?pin=${s.pin}`;
       try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Link copied'; }

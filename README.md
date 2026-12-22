@@ -21,6 +21,13 @@ A live quiz: you host on one screen, players join on their phones with a PIN.
 2. Share the join link, or have players open `your-address` and enter the PIN.
 3. If players are remote, share your screen on a call. Questions also show on their phones.
 
+## Sounds
+
+- On a question, choose "Add sound" and pick an MP3, M4A, WAV, AAC, OGG or WebM file.
+- Limits: 8 MB for each file and 60 MB for the whole quiz. Short MP3 clips load fastest.
+- The sound plays on the host screen when answers open. Players can tap "Play sound" on their phones.
+- "Download backup" includes the sounds.
+
 ## Good to know
 
 - The free plan sleeps after 15 minutes without traffic and takes about a minute to wake.

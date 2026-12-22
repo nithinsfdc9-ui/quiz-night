@@ -9,6 +9,11 @@ const PORT = process.env.PORT || 3000;
 const READY_MS = Number(process.env.READY_MS || 4000); // "get ready" pause before answers open
 const MAX_GAMES = 200;
 const MAX_PLAYERS = 300;
+const MB = 1024 * 1024;
+const CLIP_MAX = 8 * MB; // one sound file
+const GAME_AUDIO_MAX = 60 * MB; // all sounds in one game
+const ALL_AUDIO_MAX = 200 * MB; // all games together, to stay inside a small server's memory
+const AUDIO_TYPES = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/mp4': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/aac': 'audio/aac', 'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/ogg': 'audio/ogg', 'audio/webm': 'audio/webm' };
 const IDLE_MS = 3 * 60 * 60 * 1000;
 
 const games = new Map();
@@ -45,6 +50,7 @@ function view(g, player) {
   if (['ready', 'question', 'reveal'].includes(g.phase)) {
     s.text = q.text;
     s.seconds = q.seconds;
+    s.audio = g.audio.has(g.qi);
     s.left = Math.max(0, g.deadline - Date.now());
   }
   if (['question', 'reveal'].includes(g.phase)) s.options = q.options;
@@ -126,7 +132,7 @@ const api = {
     if (games.size >= MAX_GAMES) throw new Fail(503, 'Too many games are running. Try again later.');
     let pin;
     do pin = String(crypto.randomInt(100000, 1000000)); while (games.has(pin));
-    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0 };
+    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0, audio: new Map() };
     games.set(pin, g);
     return { pin, key: g.hostKey };
   },
@@ -168,6 +174,43 @@ const api = {
   },
 };
 
+const audioSize = g => [...g.audio.values()].reduce((n, a) => n + a.data.length, 0);
+
+async function uploadAudio(req, url) {
+  const g = findGame(url.searchParams.get('pin'));
+  if (url.searchParams.get('key') !== g.hostKey) throw new Fail(403, 'Only the host can do that.');
+  const q = Number(url.searchParams.get('q'));
+  if (g.phase !== 'lobby' || !Number.isInteger(q) || !g.quiz.questions[q]) throw new Fail(400, 'That sound does not match a question.');
+  const type = AUDIO_TYPES[String(req.headers['content-type']).split(';')[0].trim().toLowerCase()];
+  if (!type) throw new Fail(415, 'Use an MP3, M4A, WAV, AAC, OGG or WebM sound file.');
+  const data = await readRaw(req, CLIP_MAX, 'Each sound file can be up to 8 MB.');
+  if (!data.length) throw new Fail(400, 'That sound file is empty.');
+  if (audioSize(g) + data.length > GAME_AUDIO_MAX) throw new Fail(413, 'All the sounds in a quiz can add up to 60 MB.');
+  if ([...games.values()].reduce((n, x) => n + audioSize(x), 0) + data.length > ALL_AUDIO_MAX) throw new Fail(503, 'The server is out of room for sounds. Try again later.');
+  g.audio.set(q, { type, data });
+  return { ok: true };
+}
+
+function sendAudio(req, res, url) {
+  const g = findGame(url.searchParams.get('pin'));
+  const key = url.searchParams.get('key');
+  if (key !== g.hostKey && !findPlayer(g, key)) throw new Fail(404, 'You are no longer in this game.');
+  const clip = Number(url.searchParams.get('q')) === g.qi && g.audio.get(g.qi); // only the current question, so nobody can listen ahead
+  if (!clip) throw new Fail(404, 'No sound for this question.');
+  const size = clip.data.length;
+  const head = { 'Content-Type': clip.type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // iPhones require range support
+  if (m && (m[1] || m[2])) {
+    const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    return res.end(clip.data.subarray(start, end + 1));
+  }
+  res.writeHead(200, { ...head, 'Content-Length': size });
+  res.end(clip.data);
+}
+
 function stream(req, res, url) {
   const g = findGame(url.searchParams.get('pin'));
   const key = url.searchParams.get('key');
@@ -187,14 +230,19 @@ function reply(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req) {
+async function readRaw(req, max, message) {
   const chunks = [];
   let size = 0;
   for await (const c of req) {
-    if ((size += c.length) > 300000) throw new Fail(413, 'That quiz is too large.');
+    if ((size += c.length) > max) throw new Fail(413, message);
     chunks.push(c);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString()) || {}; } catch { throw new Fail(400, 'Bad request.'); }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(req) {
+  const raw = await readRaw(req, 300000, 'That quiz is too large.');
+  try { return JSON.parse(raw.toString()) || {}; } catch { throw new Fail(400, 'Bad request.'); }
 }
 
 http.createServer(async (req, res) => {
@@ -207,6 +255,8 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/health') return reply(res, 200, { ok: true });
     if (req.method === 'GET' && url.pathname === '/api/stream') return stream(req, res, url);
+    if (req.method === 'GET' && url.pathname === '/api/audio') return sendAudio(req, res, url);
+    if (req.method === 'POST' && url.pathname === '/api/audio') return reply(res, 200, await uploadAudio(req, url));
     const name = url.pathname.replace('/api/', '');
     if (req.method === 'POST' && url.pathname.startsWith('/api/') && Object.hasOwn(api, name)) {
       return reply(res, 200, api[name](await readBody(req)));
