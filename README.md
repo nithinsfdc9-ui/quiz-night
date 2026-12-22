@@ -1,1 +1,35 @@
-# quiz-night
+# Quiz Night
+
+A live quiz: you host on one screen, players join on their phones with a PIN.
+
+## Put it online (Render, free plan)
+
+1. Unzip this folder.
+2. On github.com, create a new repository. Choose "uploading an existing file" and drag in
+   `server.js`, `package.json`, `index.html`, `host.html` and `README.md`. Commit.
+3. On render.com, sign up, then choose New > Web Service and connect that repository.
+4. Use these settings:
+   - Language: Node
+   - Build command: `npm install`
+   - Start command: `npm start`
+   - Instance type: Free
+5. Deploy. Render gives you a web address.
+
+## Play
+
+1. Open `your-address/host`, add your questions, and choose "Open the lobby".
+2. Share the join link, or have players open `your-address` and enter the PIN.
+3. If players are remote, share your screen on a call. Questions also show on their phones.
+
+## Good to know
+
+- The free plan sleeps after 15 minutes without traffic and takes about a minute to wake.
+  Open the site a few minutes before you play. The host page keeps it awake after you open the lobby.
+- Your questions are saved in the browser you typed them in. Use "Download backup" to move them.
+- Games are kept in memory. Redeploying or restarting the server ends a game in progress.
+- Anyone who knows the address can host their own game. They cannot control yours.
+- When you are finished, delete the service in Render.
+
+## Try it on your computer
+
+Install Node.js 18 or newer, run `npm start` in this folder, and open http://localhost:3000/host.

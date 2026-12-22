@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Host a quiz</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:#0b5d5b;color:#fff;font:500 17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.1;margin:0;overflow-wrap:anywhere}
+button,input,textarea,select{font:inherit;border-radius:10px;border:0;min-height:46px;padding:8px 14px}
+input,textarea,select{background:#fff;color:#10201f;border:2px solid #b9cfce;width:100%}
+textarea{resize:vertical}
+button{background:#ffd23f;color:#10201f;font-weight:750;cursor:pointer}
+button.quiet{background:#083f3e;color:#fff}
+button:disabled{opacity:.5}
+:focus-visible{outline:4px solid #ff8a70;outline-offset:2px}
+.wrap{max-width:900px;margin:auto;padding:28px 18px 120px;display:grid;gap:18px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.card{background:#fff;color:#10201f;border-radius:16px;padding:18px;display:grid;gap:12px}
+.card .quiet{background:#e3eeed;color:#10201f}
+.card .top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.o{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px}
+.o input[type=radio]{width:24px;height:24px;min-height:0;flex:none;accent-color:#0b5d5b}
+.o input[type=text]{min-width:0}
+.c0{background:#ff8a70}.c1{background:#8fd3ff}.c2{background:#ffd23f}.c3{background:#d9b8ff}
+.foot{position:fixed;inset:auto 0 0;background:#083f3e;padding:12px 18px;display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}
+.err{color:#ffd9d2;margin:0}.err:empty{display:none}
+pre{margin:0;background:#e3eeed;padding:12px;border-radius:10px;overflow:auto;font-size:14px}
+#game{min-height:100dvh;display:flex;flex-direction:column}
+#game header{display:flex;gap:12px;align-items:center;padding:12px 20px;background:#083f3e;flex-wrap:wrap}
+#game header strong{flex:1;overflow-wrap:anywhere}
+#stage{flex:1;width:100%;max-width:1200px;margin:auto;padding:24px 20px;display:flex;flex-direction:column;justify-content:center;gap:24px;text-align:center}
+#stage p{margin:0}
+.pin{font-size:clamp(64px,14vw,150px);font-weight:850;line-height:1;letter-spacing:.04em}
+.q{font-size:clamp(28px,4.6vw,56px);font-weight:750;line-height:1.15;overflow-wrap:anywhere}
+.big{font-size:88px;font-weight:850;line-height:1}
+.chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.chips button{background:#fff}
+.answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}
+.a{color:#10201f;border-radius:14px;padding:18px;display:flex;align-items:center;gap:14px;font-size:clamp(19px,2.4vw,28px);font-weight:700;text-align:left}
+.a b{flex:none;width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center}
+.a span{flex:1;min-width:0;overflow-wrap:anywhere}
+.dim{opacity:.6}.right{outline:6px solid #fff}
+.lead{list-style:none;margin:0 auto;padding:0;width:100%;max-width:760px;display:grid;gap:10px}
+.lead li{display:flex;gap:16px;background:#fff;color:#10201f;border-radius:12px;padding:12px 18px;font-size:22px;font-weight:700;text-align:left}
+.lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.lead li:first-child{background:#ffd23f;font-size:30px}
+</style>
+</head>
+<body>
+<div id="edit" class="wrap">
+  <h1>Build your quiz</h1>
+  <label>Quiz title<input id="title" maxlength="80"></label>
+  <div class="row">
+    <button class="quiet" id="pasteBtn">Paste many questions</button>
+    <button class="quiet" id="saveBtn">Download backup</button>
+    <button class="quiet" id="openBtn">Open backup</button>
+    <input type="file" id="file" accept=".json" hidden>
+  </div>
+  <section class="card" id="paste" hidden>
+    <div>Leave a blank line between questions. Put * in front of the correct option.</div>
+    <pre>What is the capital of Canada?
+Toronto
+*Ottawa
+Vancouver
+Montreal</pre>
+    <label>Your questions<textarea id="bulk" rows="9"></textarea></label>
+    <div class="row"><button id="bulkAdd">Add these questions</button><span id="bulkMsg" role="status"></span></div>
+  </section>
+  <div id="cards" style="display:grid;gap:18px"></div>
+  <button id="add">Add a question</button>
+  <div class="foot"><span id="sum"></span><button id="start">Open the lobby</button><p class="err" id="err" role="alert"></p></div>
+</div>
+
+<div id="game" hidden>
+  <header><strong id="gt"></strong><span id="info"></span><button id="next"></button><button class="quiet" id="end">End game</button></header>
+  <div id="stage"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const load = (area, k) => { try { return JSON.parse(area.getItem(k)); } catch { return null; } };
+const save = (area, k, v) => { try { v ? area.setItem(k, JSON.stringify(v)) : area.removeItem(k); } catch {} };
+const blank = () => ({ text: '', options: ['', '', '', ''], correct: 0, seconds: 20 });
+
+// ---------- editor ----------
+function normal(raw) {
+  if (!raw || !Array.isArray(raw.questions)) return null;
+  return { title: String(raw.title || ''), questions: raw.questions.map(q => ({
+    text: String(q?.text || ''), options: [0, 1, 2, 3].map(i => String(q?.options?.[i] ?? '')),
+    correct: [0, 1, 2, 3].includes(q?.correct) ? q.correct : 0, seconds: Number(q?.seconds) || 20 })) };
+}
+let quiz = normal(load(localStorage, 'quiz-draft')) || { title: '', questions: [blank()] };
+
+function changed() {
+  save(localStorage, 'quiz-draft', quiz);
+  const n = quiz.questions.length;
+  $('sum').textContent = `${n} question${n === 1 ? '' : 's'}`;
+}
+function drawEditor() {
+  $('title').value = quiz.title;
+  $('cards').innerHTML = quiz.questions.map((q, i) => `<section class="card" data-q="${i}">
+    <div class="top"><strong>Question ${i + 1}</strong><div class="row">
+      <label class="row">Time <select data-f="seconds" style="width:auto">${[...new Set([10, 20, 30, 45, 60, 90, q.seconds])].sort((a, b) => a - b).map(s => `<option value="${s}" ${s === q.seconds ? 'selected' : ''}>${s} s</option>`).join('')}</select></label>
+      <button class="quiet" data-do="up" ${i ? '' : 'disabled'}>Move up</button><button class="quiet" data-do="del">Delete</button></div></div>
+    <textarea data-f="text" rows="2" maxlength="300" aria-label="Question ${i + 1} text" placeholder="Type the question">${esc(q.text)}</textarea>
+    <div class="grid">${q.options.map((o, k) => `<div class="o c${k}"><input type="radio" name="r${i}" data-f="correct" value="${k}" ${k === q.correct ? 'checked' : ''} aria-label="Option ${'ABCD'[k]} is correct"><input type="text" data-f="opt" data-k="${k}" maxlength="120" value="${esc(o)}" aria-label="Option ${'ABCD'[k]}" placeholder="Option ${'ABCD'[k]}${k > 1 ? ' (optional)' : ''}"></div>`).join('')}</div>
+    <small>Select the circle beside the correct option.</small></section>`).join('');
+  changed();
+}
+$('title').oninput = e => { quiz.title = e.target.value; changed(); };
+$('cards').addEventListener('input', e => {
+  const f = e.target.dataset.f, q = quiz.questions[e.target.closest('[data-q]').dataset.q];
+  if (f === 'text') q.text = e.target.value;
+  if (f === 'opt') q.options[e.target.dataset.k] = e.target.value;
+  if (f === 'correct' || f === 'seconds') q[f] = Number(e.target.value);
+  changed();
+});
+$('cards').addEventListener('click', e => {
+  const act = e.target.dataset.do;
+  if (!act) return;
+  const i = Number(e.target.closest('[data-q]').dataset.q), qs = quiz.questions;
+  if (act === 'del') qs.splice(i, 1);
+  if (act === 'up') [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]];
+  drawEditor();
+});
+$('add').onclick = () => {
+  quiz.questions.push(blank()); drawEditor();
+  $('cards').lastElementChild.querySelector('textarea').focus();
+};
+$('pasteBtn').onclick = () => { $('paste').hidden = !$('paste').hidden; if (!$('paste').hidden) $('bulk').focus(); };
+$('bulkAdd').onclick = () => {
+  const good = [], bad = [];
+  $('bulk').value.split(/\r?\n\s*\r?\n/).filter(b => b.trim()).forEach(block => {
+    const [text, ...rest] = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const correct = rest.findIndex(l => l.startsWith('*'));
+    if (rest.length < 2 || rest.length > 4 || correct < 0) return bad.push(block.trim());
+    good.push({ ...blank(), text, correct, options: [0, 1, 2, 3].map(i => (rest[i] || '').replace(/^\*\s*/, '')) });
+  });
+  quiz.questions = quiz.questions.filter(q => q.text.trim() || q.options.some(o => o.trim())).concat(good);
+  if (!quiz.questions.length) quiz.questions.push(blank());
+  $('bulk').value = bad.join('\n\n');
+  $('bulkMsg').textContent = `Added ${good.length}.` + (bad.length ? ` ${bad.length} left in the box: each needs 2 to 4 options and one marked with *.` : '');
+  drawEditor();
+};
+$('saveBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(quiz, null, 2)], { type: 'application/json' }));
+  a.download = 'quiz-backup.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('openBtn').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  let next = null;
+  try { next = normal(JSON.parse(await e.target.files[0].text())); } catch {}
+  e.target.value = '';
+  $('err').textContent = next ? '' : 'That file is not a quiz backup.';
+  if (next) { quiz = next; drawEditor(); }
+};
+
+// ---------- running a game ----------
+let me = load(sessionStorage, 'quiz-host'), es = null, state = null, shown = '', endsAt = 0;
+
+async function post(name, body) {
+  let r;
+  try { r = await fetch('/api/' + name, { method: 'POST', body: JSON.stringify(body) }); }
+  catch { throw new Error('Could not reach the server. Check your connection.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  return data;
+}
+$('start').onclick = async () => {
+  $('err').textContent = ''; $('start').disabled = true;
+  try { me = await post('create', { quiz }); save(sessionStorage, 'quiz-host', me); connect(); }
+  catch (e) { $('err').textContent = e.message; }
+  $('start').disabled = false;
+};
+function leave(message = '') {
+  es?.close(); me = state = null; shown = ''; save(sessionStorage, 'quiz-host', null);
+  $('game').hidden = true; $('edit').hidden = false; $('err').textContent = message;
+}
+function connect() {
+  es?.close();
+  const url = `/api/stream?pin=${encodeURIComponent(me.pin)}&key=${encodeURIComponent(me.key)}`;
+  es = new EventSource(url);
+  es.onmessage = e => render(JSON.parse(e.data));
+  es.onerror = async () => {
+    es.close();
+    let status = 0;
+    try { status = (await fetch(url + '&check=1')).status; } catch {}
+    if (!me) return;
+    if (status === 404) leave('That game has ended. Your questions are still here.');
+    else setTimeout(() => me && connect(), 1500);
+  };
+}
+
+function render(s) {
+  state = s;
+  endsAt = performance.now() + (s.left || 0);
+  $('edit').hidden = true; $('game').hidden = false;
+  const last = s.qi >= s.total - 1;
+  $('gt').textContent = s.title;
+  $('info').textContent = s.phase === 'lobby' ? `${s.count} joined` : s.phase === 'final' ? '' : `PIN ${s.pin} · Question ${s.qi + 1} of ${s.total}`;
+  $('next').hidden = ['ready', 'final'].includes(s.phase);
+  $('next').disabled = s.phase === 'lobby' && !s.count;
+  $('next').textContent = { lobby: 'Start quiz', question: 'Show answer now', reveal: last ? 'Final results' : 'Leaderboard', board: 'Next question' }[s.phase] || '';
+  $('end').textContent = s.phase === 'final' ? 'Back to editor' : 'End game';
+
+  const key = s.phase + s.qi;
+  if (key !== shown) { // only live parts change within a phase, so clicks are never lost
+    shown = key;
+    const answers = () => `<div class="answers">${s.options.map((o, i) => `<div class="a c${i} ${s.phase === 'reveal' ? (i === s.correct ? 'right' : 'dim') : ''}"><b>${'ABCD'[i]}</b><span>${esc(o)}</span>${s.phase === 'reveal' ? `<strong>${s.counts[i]}</strong>` : ''}</div>`).join('')}</div>`;
+    const lead = () => `<ol class="lead">${s.top.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
+    $('stage').innerHTML = {
+      lobby: () => `<p>Go to <strong>${esc(location.host)}</strong> and enter this PIN</p><p class="pin">${esc(s.pin)}</p>
+        <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
+      ready: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p>`,
+      question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${answers()}`,
+      reveal: () => `<p class="q">${esc(s.text)}</p>${answers()}`,
+      board: () => `<h1>Leaderboard</h1>${lead()}`,
+      final: () => `<h1>${s.top[0] ? esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
+    }[s.phase]();
+    if ($('copy')) $('copy').onclick = async () => {
+      const link = `${location.origin}/?pin=${s.pin}`;
+      try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Link copied'; }
+      catch { $('copy').textContent = link; }
+    };
+  }
+  if (s.phase === 'lobby') {
+    $('chips').innerHTML = s.players.map(p => `<button data-id="${esc(p.id)}" title="Remove this player">${esc(p.name)}</button>`).join('');
+    $('hint').textContent = s.count ? 'Select a name to remove that player.' : 'Waiting for players.';
+  }
+  if (s.phase === 'question') $('ans').textContent = `${s.answered} of ${s.count} answered`;
+  tick();
+}
+const control = body => post('control', { ...me, ...body }).catch(e => { $('info').textContent = e.message; });
+$('next').onclick = () => state && control({ action: 'next', phase: state.phase, qi: state.qi });
+$('stage').addEventListener('click', e => { if (e.target.dataset.id) control({ action: 'kick', id: e.target.dataset.id }); });
+let armed = 0;
+$('end').onclick = async () => {
+  if (state?.phase !== 'final' && Date.now() - armed > 4000) {
+    armed = Date.now(); $('end').textContent = 'Press again to end';
+    setTimeout(() => { if (state && state.phase !== 'final') $('end').textContent = 'End game'; }, 4000);
+    return;
+  }
+  armed = 0;
+  await control({ action: 'end' });
+  leave();
+};
+function tick() { if ($('t')) $('t').textContent = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000)); }
+setInterval(tick, 200);
+setInterval(() => { if (me) fetch('/health').catch(() => {}); }, 4 * 60 * 1000); // keeps a free host awake during a game
+
+drawEditor();
+if (me) connect();
+</script>
+</body>
+</html>
