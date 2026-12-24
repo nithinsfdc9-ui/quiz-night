@@ -39,6 +39,14 @@ main:has(.pic) .opt b{width:30px;height:30px}
 .lead li{display:flex;gap:12px;background:#fff;color:#10201f;border-radius:10px;padding:10px 14px}
 .lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
 .lead li:first-child{background:#ffd23f}
+@keyframes drop{from{opacity:0;transform:translateY(-60px) rotate(-3deg)}60%{transform:translateY(8px) rotate(1deg)}}
+@keyframes wiggle{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg) scale(1.15)}}
+.lead li{animation:drop .5s ease-out backwards;align-items:center}
+.lead i{font-style:normal;display:inline-block;animation:wiggle 1s ease-in-out infinite}
+.lead em{font-style:normal;font-size:15px;font-weight:750;color:#1c6b35;white-space:nowrap}
+.lead em.down{color:#a3180b}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.joke{font-size:21px}
 .err{background:#fff;color:#a3180b;border-radius:10px;padding:10px}
 .err:empty{display:none}
 body.good{background:#1c7c3a}body.bad{background:#8e2430}
@@ -47,6 +55,7 @@ body.good{background:#1c7c3a}body.bad{background:#8e2430}
 <body>
 <header id="bar" hidden><span id="who"></span><span id="pts"></span></header>
 <main id="app"></main>
+<script src="/party.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -66,6 +75,7 @@ async function post(name, body) {
 }
 
 function showJoin(message = '') {
+  Party.stop();
   shown = ''; state = null; document.body.className = ''; $('bar').hidden = true;
   const linked = new URLSearchParams(location.search).get('pin') || '';
   $('app').innerHTML = `<h1>Join the quiz</h1>
@@ -116,7 +126,7 @@ function render(s) {
   const head = `<p>Question ${s.qi + 1} of ${s.total}</p>${s.text ? `<p class="q">${esc(s.text)}</p>` : ''}${picture}`;
   const options = attrs => `<div class="opts">${(s.options || []).map((o, i) =>
     `<button class="opt c${i} ${attrs(i)}" data-i="${i}" ${s.phase === 'question' && s.choice === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`;
-  const lead = () => `<ol class="lead">${s.top.slice(0, 5).map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
+  const lead = () => `<ol class="lead">${s.top.slice(0, 5).map((p, i) => `<li style="animation-delay:${((Math.min(5, s.top.length) - 1 - i) * 0.18).toFixed(2)}s"><b>${i + 1}</b><i>${Party.animal(p.n)}</i><span>${esc(p.name)}</span><b data-from="${p.score - p.gained}" data-to="${p.score}">${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
   const winner = () => `<p class="win">${!s.winner ? 'Nobody got this one' : s.winner.name === s.name ? 'You won this round!' : `Round winner: ${esc(s.winner.name)} (${s.winner.seconds} s)`}</p>`;
   const html = {
     lobby: () => `<h1>You're in, ${esc(s.name)}</h1><p>Waiting for the host to start.</p>`,
@@ -128,10 +138,15 @@ function render(s) {
     reveal: () => `<h1>${s.gained ? 'Correct!' : s.choice === null ? 'No answer' : 'Not this time'}</h1>
       <p>${s.gained ? `+${s.gained} points` : `The answer was ${esc(s.options[s.correct])}`}</p>${winner()}
       ${options(i => i === s.correct ? 'pick' : 'dim')}<p>You're #${s.rank} of ${s.count}</p>`,
-    board: () => `<h1>Leaderboard</h1>${lead()}<p>You're #${s.rank} of ${s.count}. Next question coming up.</p>`,
+    board: () => `<h1>${Party.animal(s.n)} You're #${s.rank}</h1><p>of ${s.count}${s.up > 0 ? `, up ${s.up} place${s.up === 1 ? '' : 's'}` : ''}</p><p class="joke">${esc(Party.cheer(s.rank, s.count, s.up, s.qi + Party.hash(s.name)))}</p>${lead()}`,
     final: () => `<h1>${s.rank === 1 ? 'You won!' : 'Final result'}</h1><p class="big">#${s.rank}</p><p>of ${s.count}, with ${s.score.toLocaleString()} points</p>${lead()}<button id="again">Join another game</button>`,
   }[s.phase];
   $('app').innerHTML = html();
+  if (s.phase === 'board' || s.phase === 'final') {
+    Party.count($('app'));
+    if (s.rank <= 3 || s.up > 0) Party.confetti(s.phase === 'final' ? 160 : 70);
+    else Party.stop();
+  } else Party.stop();
   tick();
   if ($('again')) $('again').onclick = () => { es?.close(); store.set(null); showJoin(); };
 }

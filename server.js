@@ -19,7 +19,7 @@ const AUDIO_TYPES = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'au
 const IDLE_MS = 3 * 60 * 60 * 1000;
 
 const games = new Map();
-const PAGES = { '/': 'index.html', '/host': 'host.html' };
+const PAGES = { '/': 'index.html', '/host': 'host.html', '/party.js': 'party.js' };
 
 class Fail extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -72,9 +72,21 @@ function view(g, player) {
     if (g.phase === 'reveal') s.counts = q.options.map((_, i) => list.filter(p => p.choice === i).length);
   }
   if (['board', 'final'].includes(g.phase)) {
-    s.top = list.slice(0, g.phase === 'final' ? 10 : 5).map(p => ({ name: p.name, score: p.score }));
+    s.top = list.slice(0, g.phase === 'final' ? 10 : 5).map((p, i) => ({ n: p.joined, name: p.name, score: p.score, gained: p.gained, up: g.qi ? p.was - i - 1 : 0 }));
+    if (player) Object.assign(s, { n: player.joined, up: g.qi ? player.was - s.rank : 0 });
+    else s.awards = awards(g, list);
   }
   return s;
+}
+
+// Extra shout-outs under the leaderboard, only when somebody really earned them.
+function awards(g, list) {
+  const out = [];
+  const climber = g.qi ? list.map((p, i) => ({ name: p.name, by: p.was - i - 1 })).sort((a, b) => b.by - a.by)[0] : null;
+  if (climber?.by >= 2) out.push({ type: 'climb', name: climber.name, by: climber.by });
+  const hot = [...list].sort((a, b) => b.streak - a.streak)[0];
+  if (hot?.streak >= 2) out.push({ type: 'streak', name: hot.name, by: hot.streak });
+  return out;
 }
 
 const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
@@ -93,6 +105,7 @@ function setPhase(g, phase, ms, then) {
 
 function startQuestion(g) {
   g.qi++;
+  ranked(g).forEach((p, i) => { p.was = i + 1; });
   g.players.forEach(p => { p.choice = null; p.gained = 0; });
   if (g.audio.has(g.qi)) setPhase(g, 'listen'); // waits for the host to play the sound
   else setPhase(g, 'ready', READY_MS, () => openAnswers(g));
@@ -106,6 +119,7 @@ function reveal(g) {
   const q = g.quiz.questions[g.qi];
   g.players.forEach(p => {
     p.gained = p.choice === q.correct ? Math.round(1000 - 500 * Math.min(1, p.took / (q.seconds * 1000))) : 0;
+    p.streak = p.gained ? p.streak + 1 : 0;
     p.score += p.gained;
     if (p.gained) p.time += p.took; // breaks ties on points
   });
@@ -158,7 +172,7 @@ const api = {
     if (g.phase === 'final') throw new Fail(409, 'That game has finished.');
     if (g.players.size >= MAX_PLAYERS) throw new Fail(409, 'That game is full.');
     if ([...g.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Fail(409, 'That nickname is taken. Try another.');
-    const p = { id: crypto.randomUUID(), key: crypto.randomUUID(), name, score: 0, time: 0, gained: 0, choice: null, took: 0, joined: g.joins++, streams: new Set() };
+    const p = { id: crypto.randomUUID(), key: crypto.randomUUID(), name, score: 0, was: g.players.size + 1, streak: 0, time: 0, gained: 0, choice: null, took: 0, joined: g.joins++, streams: new Set() };
     g.players.set(p.id, p);
     tellHost(g);
     return { pin: g.pin, key: p.key };
@@ -289,7 +303,7 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && Object.hasOwn(PAGES, url.pathname)) {
       const html = await fs.promises.readFile(path.join(__dirname, PAGES[url.pathname]));
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.writeHead(200, { 'Content-Type': `text/${url.pathname.endsWith('.js') ? 'javascript' : 'html'}; charset=utf-8`, 'Cache-Control': 'no-cache' });
       return res.end(html);
     }
     if (req.method === 'GET' && url.pathname === '/health') return reply(res, 200, { ok: true });

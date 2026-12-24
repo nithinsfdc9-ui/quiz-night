@@ -24,6 +24,8 @@ A live quiz: you host on one screen, players join on their phones with a PIN.
 ## After each question
 
 The answer appears with the round winner (the fastest correct answer), then the leaderboard.
+The leaderboard has confetti, jokes and a short fanfare on the host screen. Use the
+"Party music" button at the top to turn the fanfare off. To change the jokes, edit `party.js`.
 
 ## Pictures
 

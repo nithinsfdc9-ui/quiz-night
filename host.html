@@ -61,6 +61,20 @@ pre{margin:0;background:#e3eeed;padding:12px;border-radius:10px;overflow:auto;fo
 .lead li{display:flex;gap:16px;background:#fff;color:#10201f;border-radius:12px;padding:12px 18px;font-size:22px;font-weight:700;text-align:left}
 .lead li span{flex:1;min-width:0;overflow-wrap:anywhere}
 .lead li:first-child{background:#ffd23f;font-size:30px}
+@keyframes drop{from{opacity:0;transform:translateY(-60px) rotate(-3deg)}60%{transform:translateY(8px) rotate(1deg)}}
+@keyframes wiggle{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg) scale(1.15)}}
+.lead li{animation:drop .5s ease-out backwards;align-items:center}
+.lead i{font-style:normal;display:inline-block;animation:wiggle 1s ease-in-out infinite}
+.lead em{font-style:normal;font-size:15px;font-weight:750;color:#1c6b35;white-space:nowrap}
+.lead em.down{color:#a3180b}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.lead small{display:block;font-size:15px;font-weight:550}
+.lead i{font-size:34px;line-height:1}
+.party{font-size:clamp(26px,3.6vw,46px)}
+.awards{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.awards span{background:#ff8a70;color:#10201f;border-radius:99px;padding:8px 18px;font-weight:700;overflow-wrap:anywhere}
+#stage:has(.lead){gap:12px;padding-block:16px}
+.lead.ten li,.lead.ten li:first-child{padding:4px 18px;font-size:19px}.lead.ten i{font-size:24px}.lead.ten small{display:none}
 </style>
 </head>
 <body>
@@ -90,10 +104,11 @@ Montreal</pre>
 
 <audio id="snd" preload="auto"></audio>
 <div id="game" hidden>
-  <header><strong id="gt"></strong><span id="info"></span><button id="next"></button><button class="quiet" id="end">End game</button></header>
+  <header><strong id="gt"></strong><span id="info"></span><button class="quiet" id="party"></button><button id="next"></button><button class="quiet" id="end">End game</button></header>
   <div id="stage"></div>
 </div>
 
+<script src="/party.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -327,6 +342,7 @@ $('start').onclick = async () => {
   $('start').disabled = false;
 };
 function leave(message = '') {
+  Party.stop();
   $('snd').pause(); $('snd').removeAttribute('src'); sound = '';
   es?.close(); me = state = null; shown = ''; save(sessionStorage, 'quiz-host', null);
   $('game').hidden = true; $('edit').hidden = false; $('err').textContent = message;
@@ -346,6 +362,10 @@ function connect() {
   };
 }
 
+let cheers = load(localStorage, 'quiz-cheers') !== 'off';
+const showCheers = () => { $('party').textContent = `Party music: ${cheers ? 'on' : 'off'}`; };
+$('party').onclick = () => { cheers = !cheers; save(localStorage, 'quiz-cheers', cheers ? null : 'off'); showCheers(); };
+showCheers();
 function playSound() {
   $('snd').currentTime = 0;
   $('snd').play().catch(e => { if (e.name !== 'AbortError' && $('replay')) $('replay').textContent = 'Play sound'; });
@@ -374,7 +394,8 @@ function render(s) {
     const words = (s.text ? `<p class="q">${esc(s.text)}</p>` : '') + (s.picture ? `<img class="pic" alt="Picture for this question" src="/api/picture?pin=${me.pin}&amp;key=${me.key}&amp;q=${s.qi}">` : '');
     const replay = s.audio ? '<div><button id="replay">Play sound again</button></div>' : '';
     const answers = () => `<div class="answers">${s.options.map((o, i) => `<div class="a c${i} ${s.phase === 'reveal' ? (i === s.correct ? 'right' : 'dim') : ''}"><b>${'ABCD'[i]}</b><span>${esc(o)}</span>${s.phase === 'reveal' ? `<strong>${s.counts[i]}</strong>` : ''}</div>`).join('')}</div>`;
-    const lead = () => `<ol class="lead">${s.top.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
+    const lead = () => `<ol class="lead ${s.top.length > 5 ? 'ten' : ''}">${s.top.map((p, i) => `<li style="animation-delay:${((s.top.length - 1 - i) * 0.18).toFixed(2)}s"><b>${i + 1}</b><i>${Party.animal(p.n)}</i><span>${esc(p.name)}<small>${esc(Party.title(i + 1, s.qi + Party.hash(p.name)))}</small></span>${p.up ? `<em class="${p.up < 0 ? 'down' : ''}">${p.up > 0 ? '▲' : '▼'} ${Math.abs(p.up)}</em>` : ''}<b data-from="${p.score - p.gained}" data-to="${p.score}">${p.score.toLocaleString()}</b></li>`).join('')}</ol>
+      <div class="awards">${(s.awards || []).map(a => `<span>${a.type === 'climb' ? `🚀 ${esc(a.name)} shot up ${a.by} places` : `🔥 ${esc(a.name)} is on fire: ${a.by} right in a row`}</span>`).join('')}</div>`;
     $('stage').innerHTML = {
       lobby: () => `<p>Go to <strong>${esc(location.host)}</strong> and enter this PIN</p><p class="pin">${esc(s.pin)}</p>
         <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
@@ -382,9 +403,14 @@ function render(s) {
       ready: () => `${words}<p class="big" id="t"></p>`,
       question: () => `${words}<p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
       reveal: () => `${words}${s.winner ? `<div class="win">Round winner<strong>${esc(s.winner.name)}</strong>+${s.winner.gained} points, answered in ${s.winner.seconds} s</div>` : '<div class="win"><strong>Nobody got this one</strong></div>'}${replay}${answers()}`,
-      board: () => `<h1>Leaderboard after round ${s.qi + 1}</h1>${lead()}`,
-      final: () => `<h1>${s.top[0] ? esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
+      board: () => `<p>Leaderboard after round ${s.qi + 1}</p><h1 class="party">${s.top[0].score ? esc(Party.headline(s.top[0].name, s.qi + Party.hash(s.pin))) : 'Nobody has a point yet. Beautiful teamwork.'}</h1>${lead()}`,
+      final: () => `<h1>${s.top[0] ? '🏆 ' + esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
     }[s.phase]();
+    if (s.phase === 'board' || s.phase === 'final') {
+      Party.count($('stage'));
+      Party.confetti(s.phase === 'final' ? 320 : 140);
+      if (cheers) Party.fanfare(s.phase === 'final');
+    } else Party.stop();
     if ($('replay')) $('replay').onclick = playSound;
     if ($('copy')) $('copy').onclick = async () => {
       const link = `${location.origin}/?pin=${s.pin}`;
