@@ -25,6 +25,12 @@ A live quiz: you host on one screen, players join on their phones with a PIN.
 
 The answer appears with the round winner (the fastest correct answer), then the leaderboard.
 
+## Pictures
+
+- On a question, choose "Add picture", or paste a copied picture into the question box.
+- The picture shows with the question on the host screen and on every phone. The question text is optional.
+- Pictures are shrunk automatically. Animated GIFs become still pictures.
+
 ## Sounds
 
 - On a question, choose "Add sound" and pick a sound file. MP3 works everywhere.
@@ -32,7 +38,7 @@ The answer appears with the round winner (the fastest correct answer), then the 
 - Limits: 8 MB for each file and 60 MB for the whole quiz. Short MP3 clips load fastest.
 - Only the host can play sounds. Press "Play sound" when ready. When it ends, players see the question and options.
 - For remote players, share your screen with computer sound turned on.
-- "Download backup" includes the sounds.
+- "Download backup" includes sounds and pictures.
 
 ## Good to know
 

@@ -44,6 +44,14 @@ pre{margin:0;background:#e3eeed;padding:12px;border-radius:10px;overflow:auto;fo
 .a b{flex:none;width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center}
 .a span{flex:1;min-width:0;overflow-wrap:anywhere}
 .dim{opacity:.6}.right{outline:6px solid #fff}
+.pic{display:block;max-width:100%;max-height:34vh;margin:0 auto;border-radius:14px;background:#fff}
+.thumb{max-width:220px;max-height:140px;border-radius:10px;border:1px solid #b9cfce}
+#stage:has(.pic){gap:12px;padding-block:14px}
+#stage:has(.pic) .q{font-size:clamp(24px,3.4vw,42px)}
+#stage:has(.pic) .big{font-size:52px}
+#stage:has(.pic) .answers{grid-template-columns:repeat(2,minmax(0,1fr))}
+#stage:has(.pic) .a{padding:12px 16px}
+#stage:has(.pic) .win{padding:8px 24px}
 #stage .play{font-size:32px;min-height:84px;padding:14px 48px;border-radius:20px}
 .smsg{background:#d8f0df;color:#0d4a22;border-radius:10px;padding:10px 14px;font-weight:650;overflow-wrap:anywhere}
 .smsg.bad{background:#ffe0da;color:#7a1508}
@@ -99,9 +107,10 @@ function normal(raw) {
   return { title: String(raw.title || ''), questions: raw.questions.map(q => ({
     text: String(q?.text || ''), options: [0, 1, 2, 3].map(i => String(q?.options?.[i] ?? '')),
     correct: [0, 1, 2, 3].includes(q?.correct) ? q.correct : 0, seconds: Number(q?.seconds) || 20,
-    audio: q?.audio?.id ? { id: String(q.audio.id), name: String(q.audio.name || 'Sound') } : null })) };
+    audio: q?.audio?.id ? { id: String(q.audio.id), name: String(q.audio.name || 'Sound') } : null,
+    image: q?.image?.id ? { id: String(q.image.id), name: String(q.image.name || 'Picture') } : null })) };
 }
-// Sound files are too big for localStorage, so they live in IndexedDB, with a copy in memory.
+// Sounds and pictures are too big for localStorage, so they live in IndexedDB, with a copy in memory.
 const clips = new Map();
 const store = new Promise((ok, no) => {
   const r = indexedDB.open('quiz-sounds', 1);
@@ -117,7 +126,7 @@ async function putClip(blob) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
   clips.set(id, blob);
   try { if (!await store) throw 0; await ask('readwrite', s => s.put(blob, id)); }
-  catch { $('err').textContent = 'This browser cannot save sounds, so keep this page open until you play.'; }
+  catch { $('err').textContent = 'This browser cannot save sounds or pictures, so keep this page open until you play.'; }
   return id;
 }
 async function getClip(id) {
@@ -125,7 +134,7 @@ async function getClip(id) {
   return clips.get(id) || null;
 }
 const TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', mpeg: 'audio/mpeg', mpga: 'audio/mpeg', mp4: 'audio/mp4', opus: 'audio/ogg', flac: 'audio/flac' };
-let note = null; // message shown beside the question whose sound was just added
+let note = null; // message shown beside the question whose sound or picture was just added
 const playable = blob => new Promise(ok => {
   const a = new Audio(), url = URL.createObjectURL(blob), done = v => { clearTimeout(t); URL.revokeObjectURL(url); ok(v); };
   const t = setTimeout(() => done(true), 5000);
@@ -141,6 +150,26 @@ async function attach(q, file) {
   $('err').textContent = '';
   q.audio = { id: await putClip(blob), name: file.name };
   say(false, 'Sound added. Press play to check it.');
+}
+
+// Shrinks any picture to a JPEG that loads quickly on phones.
+async function attachPicture(q, file) {
+  const say = (bad, text) => { note = { q, bad, text }; drawEditor(); };
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || 1000, h = img.naturalHeight || 1000, k = Math.min(1, 1400 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    if (!blob) throw new Error('empty');
+    q.image = { id: await putClip(blob), name: file.name || 'Picture' };
+    say(false, 'Picture added. Players see it with the question.');
+  } catch { say(true, `Not added: this browser cannot open "${file.name}". Use a JPG or PNG picture.`); }
+  finally { URL.revokeObjectURL(url); }
 }
 
 let quiz = normal(load(localStorage, 'quiz-draft')) || { title: '', questions: [blank()] };
@@ -161,7 +190,13 @@ function drawEditor() {
     <textarea data-f="text" rows="2" maxlength="300" aria-label="Question ${i + 1} text" placeholder="Type the question">${esc(q.text)}</textarea>
     <div class="grid">${q.options.map((o, k) => `<div class="o c${k}"><input type="radio" name="r${i}" data-f="correct" value="${k}" ${k === q.correct ? 'checked' : ''} aria-label="Option ${'ABCD'[k]} is correct"><input type="text" data-f="opt" data-k="${k}" maxlength="120" value="${esc(o)}" aria-label="Option ${'ABCD'[k]}" placeholder="Option ${'ABCD'[k]}${k > 1 ? ' (optional)' : ''}"></div>`).join('')}</div>
     <small>Select the circle beside the correct option.</small>
+    <div class="row">${q.image ? `<img class="thumb" data-thumb="${esc(q.image.id)}" alt="Picture for question ${i + 1}"><button class="quiet" data-do="unpic">Remove picture</button>` : `<button class="quiet" data-do="pic">Add picture</button><small>JPG, PNG, GIF or WebP. You can also paste one into the question box.</small>`}<input type="file" data-f="pic" accept="image/*" hidden></div>
     <div class="row">${q.audio ? `<span style="overflow-wrap:anywhere">Sound: ${esc(q.audio.name)}</span><audio controls data-clip="${esc(q.audio.id)}" style="height:44px;max-width:100%"></audio><button class="quiet" data-do="mute">Remove sound</button>` : `<button class="quiet" data-do="sound">Add sound</button><small>MP3, M4A, WAV or WhatsApp audio, up to 8 MB</small>`}<input type="file" data-f="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm,.mpeg,.mpga,.mp4,.opus,.flac" hidden></div>${note?.q === q ? `<div class="smsg ${note.bad ? 'bad' : ''}" role="status">${esc(note.text)}</div>` : ''}</section>`).join('');
+  document.querySelectorAll('[data-thumb]').forEach(async a => {
+    const blob = await getClip(a.dataset.thumb);
+    if (!a.isConnected) return;
+    if (blob) { a.src = URL.createObjectURL(blob); urls.push(a.src); } else a.replaceWith('(picture missing, add it again)');
+  });
   document.querySelectorAll('[data-clip]').forEach(async a => {
     const blob = await getClip(a.dataset.clip);
     if (!a.isConnected) return;
@@ -171,14 +206,21 @@ function drawEditor() {
 }
 $('title').oninput = e => { quiz.title = e.target.value; changed(); };
 $('cards').addEventListener('input', e => {
-  if (e.target.dataset.f === 'file') return;
+  if (['file', 'pic'].includes(e.target.dataset.f)) return;
   const f = e.target.dataset.f, q = quiz.questions[e.target.closest('[data-q]').dataset.q];
   if (f === 'text') q.text = e.target.value;
   if (f === 'opt') q.options[e.target.dataset.k] = e.target.value;
   if (f === 'correct' || f === 'seconds') q[f] = Number(e.target.value);
   changed();
 });
+$('cards').addEventListener('paste', e => {
+  const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+  if (!file) return;
+  e.preventDefault();
+  attachPicture(quiz.questions[e.target.closest('[data-q]').dataset.q], file);
+});
 $('cards').addEventListener('change', e => {
+  if (e.target.dataset.f === 'pic' && e.target.files[0]) return attachPicture(quiz.questions[e.target.closest('[data-q]').dataset.q], e.target.files[0]);
   if (e.target.dataset.f === 'file' && e.target.files[0]) attach(quiz.questions[e.target.closest('[data-q]').dataset.q], e.target.files[0]);
 });
 $('cards').addEventListener('click', e => {
@@ -186,7 +228,9 @@ $('cards').addEventListener('click', e => {
   if (!act) return;
   const i = Number(e.target.closest('[data-q]').dataset.q), qs = quiz.questions;
   if (act === 'sound') return e.target.closest('[data-q]').querySelector('[data-f=file]').click();
+  if (act === 'pic') return e.target.closest('[data-q]').querySelector('[data-f=pic]').click();
   note = null;
+  if (act === 'unpic') qs[i].image = null;
   if (act === 'mute') qs[i].audio = null;
   if (act === 'del') qs.splice(i, 1);
   if (act === 'up') [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]];
@@ -205,7 +249,7 @@ $('bulkAdd').onclick = () => {
     if (rest.length < 2 || rest.length > 4 || correct < 0) return bad.push(block.trim());
     good.push({ ...blank(), text, correct, options: [0, 1, 2, 3].map(i => (rest[i] || '').replace(/^\*\s*/, '')) });
   });
-  quiz.questions = quiz.questions.filter(q => q.audio || q.text.trim() || q.options.some(o => o.trim())).concat(good);
+  quiz.questions = quiz.questions.filter(q => q.audio || q.image || q.text.trim() || q.options.some(o => o.trim())).concat(good);
   if (!quiz.questions.length) quiz.questions.push(blank());
   $('bulk').value = bad.join('\n\n');
   $('bulkMsg').textContent = `Added ${good.length}.` + (bad.length ? ` ${bad.length} left in the box: each needs 2 to 4 options and one marked with *.` : '');
@@ -213,13 +257,14 @@ $('bulkAdd').onclick = () => {
 };
 const asDataUrl = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
 const fromDataUrl = u => {
-  const m = /^data:(audio\/[\w.+-]+);base64,(.*)$/.exec(u);
+  const m = /^data:((?:audio|image)\/[\w.+-]+);base64,(.*)$/.exec(u);
   return m && new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
 };
 $('saveBtn').onclick = async () => {
   const copy = { title: quiz.title, questions: await Promise.all(quiz.questions.map(async q => {
     const blob = q.audio && await getClip(q.audio.id);
-    return { ...q, audio: null, ...(blob ? { sound: { name: q.audio.name, data: await asDataUrl(blob) } } : {}) };
+    const pic = q.image && await getClip(q.image.id);
+    return { ...q, audio: null, image: null, ...(pic ? { picture: { name: q.image.name, data: await asDataUrl(pic) } } : {}), ...(blob ? { sound: { name: q.audio.name, data: await asDataUrl(blob) } } : {}) };
   })) };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json' }));
@@ -235,6 +280,8 @@ $('file').onchange = async e => {
     for (const [i, q] of next.questions.entries()) {
       const s = raw.questions[i]?.sound, blob = s && fromDataUrl(String(s.data));
       q.audio = blob ? { id: await putClip(blob), name: String(s.name || 'Sound') } : null;
+      const p = raw.questions[i]?.picture, pic = p && fromDataUrl(String(p.data));
+      q.image = pic ? { id: await putClip(pic), name: String(p.name || 'Picture') } : null;
     }
   } catch { next = null; }
   e.target.value = '';
@@ -258,18 +305,18 @@ $('start').onclick = async () => {
   document.querySelectorAll('#cards audio').forEach(a => a.pause());
   let made = null;
   try {
-    const sounds = [];
-    for (const [i, q] of quiz.questions.entries()) if (q.audio) {
-      const blob = await getClip(q.audio.id);
-      if (!blob) throw new Error(`The sound for question ${i + 1} is missing. Add it again or remove it.`);
-      sounds.push([i, blob]);
+    const files = [];
+    for (const [i, q] of quiz.questions.entries()) for (const [item, kind, path] of [[q.audio, 'sound', 'audio'], [q.image, 'picture', 'picture']]) if (item) {
+      const blob = await getClip(item.id);
+      if (!blob) throw new Error(`The ${kind} for question ${i + 1} is missing. Add it again or remove it.`);
+      files.push([i, blob, kind, path]);
     }
-    made = await post('create', { quiz });
-    for (const [n, [i, blob]] of sounds.entries()) {
-      $('err').textContent = `Uploading sound ${n + 1} of ${sounds.length}`;
-      const r = await fetch(`/api/audio?pin=${made.pin}&key=${made.key}&q=${i}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob })
-        .catch(() => { throw new Error(`The sound for question ${i + 1} did not upload. Try again.`); });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The sound for question ${i + 1} did not upload.`);
+    made = await post('create', { quiz: { ...quiz, questions: quiz.questions.map(q => ({ ...q, picture: !!q.image })) } });
+    for (const [n, [i, blob, kind, path]] of files.entries()) {
+      $('err').textContent = `Uploading file ${n + 1} of ${files.length}`;
+      const r = await fetch(`/api/${path}?pin=${made.pin}&key=${made.key}&q=${i}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob })
+        .catch(() => { throw new Error(`The ${kind} for question ${i + 1} did not upload. Try again.`); });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The ${kind} for question ${i + 1} did not upload.`);
     }
     $('err').textContent = '';
     me = made; save(sessionStorage, 'quiz-host', me); connect();
@@ -324,6 +371,7 @@ function render(s) {
     const src = s.audio ? `/api/audio?pin=${me.pin}&key=${me.key}&q=${s.qi}` : '';
     if (src !== sound) { sound = src; $('snd').pause(); if (src) { $('snd').src = src; $('snd').load(); } else $('snd').removeAttribute('src'); }
     $('snd').pause(); // sounds only start when the host presses Play
+    const words = (s.text ? `<p class="q">${esc(s.text)}</p>` : '') + (s.picture ? `<img class="pic" alt="Picture for this question" src="/api/picture?pin=${me.pin}&amp;key=${me.key}&amp;q=${s.qi}">` : '');
     const replay = s.audio ? '<div><button id="replay">Play sound again</button></div>' : '';
     const answers = () => `<div class="answers">${s.options.map((o, i) => `<div class="a c${i} ${s.phase === 'reveal' ? (i === s.correct ? 'right' : 'dim') : ''}"><b>${'ABCD'[i]}</b><span>${esc(o)}</span>${s.phase === 'reveal' ? `<strong>${s.counts[i]}</strong>` : ''}</div>`).join('')}</div>`;
     const lead = () => `<ol class="lead">${s.top.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
@@ -331,9 +379,9 @@ function render(s) {
       lobby: () => `<p>Go to <strong>${esc(location.host)}</strong> and enter this PIN</p><p class="pin">${esc(s.pin)}</p>
         <div><button id="copy">Copy join link</button></div><div class="chips" id="chips"></div><p id="hint"></p>`,
       listen: () => `<h1>Sound question</h1><div><button id="replay" class="play">Play sound</button></div><p id="sndmsg">Players see the question and options when the sound ends.</p>`,
-      ready: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p>`,
-      question: () => `<p class="q">${esc(s.text)}</p><p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
-      reveal: () => `<p class="q">${esc(s.text)}</p>${s.winner ? `<div class="win">Round winner<strong>${esc(s.winner.name)}</strong>+${s.winner.gained} points, answered in ${s.winner.seconds} s</div>` : '<div class="win"><strong>Nobody got this one</strong></div>'}${replay}${answers()}`,
+      ready: () => `${words}<p class="big" id="t"></p>`,
+      question: () => `${words}<p class="big" id="t"></p><p id="ans"></p>${replay}${answers()}`,
+      reveal: () => `${words}${s.winner ? `<div class="win">Round winner<strong>${esc(s.winner.name)}</strong>+${s.winner.gained} points, answered in ${s.winner.seconds} s</div>` : '<div class="win"><strong>Nobody got this one</strong></div>'}${replay}${answers()}`,
       board: () => `<h1>Leaderboard after round ${s.qi + 1}</h1>${lead()}`,
       final: () => `<h1>${s.top[0] ? esc(s.top[0].name) + ' wins!' : 'Final results'}</h1>${lead()}`,
     }[s.phase]();

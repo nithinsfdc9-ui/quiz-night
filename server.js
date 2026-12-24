@@ -12,7 +12,9 @@ const MAX_PLAYERS = 300;
 const MB = 1024 * 1024;
 const CLIP_MAX = 8 * MB; // one sound file
 const GAME_AUDIO_MAX = 60 * MB; // all sounds in one game
-const ALL_AUDIO_MAX = 200 * MB; // all games together, to stay inside a small server's memory
+const PICTURE_MAX = 2 * MB; // pictures are shrunk in the browser before upload
+const GAME_PICTURES_MAX = 40 * MB;
+const ALL_AUDIO_MAX = 200 * MB; // sounds and pictures of all games together, to stay inside a small server's memory
 const AUDIO_TYPES = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/mp4': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/aac': 'audio/aac', 'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/ogg': 'audio/ogg', 'audio/webm': 'audio/webm', 'audio/flac': 'audio/flac' };
 const IDLE_MS = 3 * 60 * 60 * 1000;
 
@@ -31,7 +33,7 @@ function cleanQuiz(raw) {
   const questions = raw.questions.map((q, i) => {
     const all = Array.isArray(q?.options) ? q.options.slice(0, 4).map(o => text(o, 120)) : [];
     const answer = all[q?.correct];
-    if (!text(q?.text, 300)) throw new Fail(400, `Question ${i + 1} has no text.`);
+    if (!text(q?.text, 300) && !q?.picture) throw new Fail(400, `Question ${i + 1} needs text or a picture.`);
     if (all.filter(Boolean).length < 2) throw new Fail(400, `Question ${i + 1} needs at least two options.`);
     if (!answer) throw new Fail(400, `Question ${i + 1} needs a correct answer marked.`);
     const correct = all.slice(0, q.correct).filter(Boolean).length;
@@ -49,6 +51,7 @@ function view(g, player) {
   const s = { phase: g.phase, title: g.quiz.title, pin: g.pin, qi: g.qi, total: g.quiz.questions.length };
   if (['ready', 'question', 'reveal'].includes(g.phase)) {
     s.text = q.text;
+    s.picture = g.pictures.has(g.qi);
     s.seconds = q.seconds;
     s.left = Math.max(0, g.deadline - Date.now());
   }
@@ -144,7 +147,7 @@ const api = {
     if (games.size >= MAX_GAMES) throw new Fail(503, 'Too many games are running. Try again later.');
     let pin;
     do pin = String(crypto.randomInt(100000, 1000000)); while (games.has(pin));
-    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0, winner: null, audio: new Map() };
+    const g = { pin, hostKey: crypto.randomUUID(), quiz, phase: 'lobby', qi: -1, deadline: 0, timer: null, players: new Map(), streams: new Set(), touched: Date.now(), joins: 0, winner: null, audio: new Map(), pictures: new Map() };
     games.set(pin, g);
     return { pin, key: g.hostKey };
   },
@@ -186,7 +189,8 @@ const api = {
   },
 };
 
-const audioSize = g => [...g.audio.values()].reduce((n, a) => n + a.data.length, 0);
+const sizeOf = map => [...map.values()].reduce((n, a) => n + a.data.length, 0);
+const storedInAllGames = () => [...games.values()].reduce((n, g) => n + sizeOf(g.audio) + sizeOf(g.pictures), 0);
 
 async function uploadAudio(req, url) {
   const g = findGame(url.searchParams.get('pin'));
@@ -197,10 +201,34 @@ async function uploadAudio(req, url) {
   if (!type) throw new Fail(415, 'That sound file type is not supported.');
   const data = await readRaw(req, CLIP_MAX, 'Each sound file can be up to 8 MB.');
   if (!data.length) throw new Fail(400, 'That sound file is empty.');
-  if (audioSize(g) + data.length > GAME_AUDIO_MAX) throw new Fail(413, 'All the sounds in a quiz can add up to 60 MB.');
-  if ([...games.values()].reduce((n, x) => n + audioSize(x), 0) + data.length > ALL_AUDIO_MAX) throw new Fail(503, 'The server is out of room for sounds. Try again later.');
+  if (sizeOf(g.audio) + data.length > GAME_AUDIO_MAX) throw new Fail(413, 'All the sounds in a quiz can add up to 60 MB.');
+  if (storedInAllGames() + data.length > ALL_AUDIO_MAX) throw new Fail(503, 'The server is out of room for sounds. Try again later.');
   g.audio.set(q, { type, data });
   return { ok: true };
+}
+
+async function uploadPicture(req, url) {
+  const g = findGame(url.searchParams.get('pin'));
+  if (url.searchParams.get('key') !== g.hostKey) throw new Fail(403, 'Only the host can do that.');
+  const q = Number(url.searchParams.get('q'));
+  if (g.phase !== 'lobby' || !Number.isInteger(q) || !g.quiz.questions[q]) throw new Fail(400, 'That picture does not match a question.');
+  const data = await readRaw(req, PICTURE_MAX, 'That picture is too large.');
+  if (data[0] !== 0xff || data[1] !== 0xd8) throw new Fail(415, 'That picture type is not supported.'); // the editor always sends JPEG
+  if (sizeOf(g.pictures) + data.length > GAME_PICTURES_MAX) throw new Fail(413, 'All the pictures in a quiz can add up to 40 MB.');
+  if (storedInAllGames() + data.length > ALL_AUDIO_MAX) throw new Fail(503, 'The server is out of room for pictures. Try again later.');
+  g.pictures.set(q, { data });
+  return { ok: true };
+}
+
+function sendPicture(req, res, url) {
+  const g = findGame(url.searchParams.get('pin'));
+  const key = url.searchParams.get('key');
+  if (key !== g.hostKey && !findPlayer(g, key)) throw new Fail(404, 'You are no longer in this game.');
+  const showing = ['ready', 'question', 'reveal'].includes(g.phase) && Number(url.searchParams.get('q')) === g.qi; // no looking ahead
+  const picture = showing && g.pictures.get(g.qi);
+  if (!picture) throw new Fail(404, 'No picture for this question.');
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': picture.data.length, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' });
+  res.end(picture.data);
 }
 
 function sendAudio(req, res, url) {
@@ -267,6 +295,8 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') return reply(res, 200, { ok: true });
     if (req.method === 'GET' && url.pathname === '/api/stream') return stream(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/audio') return sendAudio(req, res, url);
+    if (req.method === 'GET' && url.pathname === '/api/picture') return sendPicture(req, res, url);
+    if (req.method === 'POST' && url.pathname === '/api/picture') return reply(res, 200, await uploadPicture(req, url));
     if (req.method === 'POST' && url.pathname === '/api/audio') return reply(res, 200, await uploadAudio(req, url));
     const name = url.pathname.replace('/api/', '');
     if (req.method === 'POST' && url.pathname.startsWith('/api/') && Object.hasOwn(api, name)) {

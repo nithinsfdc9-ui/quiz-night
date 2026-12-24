@@ -21,6 +21,12 @@ button:disabled{cursor:default}
 header{display:flex;justify-content:space-between;gap:12px;padding:12px 20px;background:#083f3e}
 header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .q{font-size:clamp(20px,5.5vw,28px);line-height:1.25}
+.pic{display:block;max-width:100%;max-height:30dvh;margin:0 auto;border-radius:12px;background:#fff}
+main:has(.pic){gap:10px;padding-block:12px}
+main:has(.pic) .big{font-size:40px}
+main:has(.pic) .opts{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+main:has(.pic) .opt{min-height:64px;padding:8px 10px;gap:8px;font-size:17px}
+main:has(.pic) .opt b{width:30px;height:30px}
 .opts{display:grid;gap:12px}
 .opt{display:flex;align-items:center;gap:14px;text-align:left;min-height:72px;font-size:19px;overflow-wrap:anywhere}
 .opt b{flex:none;width:40px;height:40px;border-radius:50%;background:#fff;color:#10201f;display:grid;place-items:center}
@@ -106,7 +112,8 @@ function render(s) {
   if (key === shown) return;
   shown = key;
   document.body.className = s.phase === 'reveal' ? (s.gained ? 'good' : 'bad') : '';
-  const head = `<p>Question ${s.qi + 1} of ${s.total}</p><p class="q">${esc(s.text)}</p>`;
+  const picture = s.picture ? `<img class="pic" alt="Picture for this question" src="/api/picture?pin=${encodeURIComponent(me.pin)}&amp;key=${encodeURIComponent(me.key)}&amp;q=${s.qi}">` : '';
+  const head = `<p>Question ${s.qi + 1} of ${s.total}</p>${s.text ? `<p class="q">${esc(s.text)}</p>` : ''}${picture}`;
   const options = attrs => `<div class="opts">${(s.options || []).map((o, i) =>
     `<button class="opt c${i} ${attrs(i)}" data-i="${i}" ${s.phase === 'question' && s.choice === null ? '' : 'disabled'}><b>${'ABCD'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`;
   const lead = () => `<ol class="lead">${s.top.slice(0, 5).map((p, i) => `<li><b>${i + 1}</b><span>${esc(p.name)}</span><b>${p.score.toLocaleString()}</b></li>`).join('')}</ol>`;
